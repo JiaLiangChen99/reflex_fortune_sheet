@@ -27,9 +27,27 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
 
-      - name: Import smoke test
+      - name: Import and symlink-fallback smoke test
         run: |
-          python -c "from reflex_fortune_sheet import fortune_sheet, FortuneSheet; print(FortuneSheet.__name__)"
+          python - <<'PY'
+          import pathlib, tempfile
+          from reflex_fortune_sheet import fortune_sheet, FortuneSheet
+          assert FortuneSheet.library.endswith("/external/reflex_fortune_sheet/fortune_sheet.jsx"), FortuneSheet.library
+          print("OK:", FortuneSheet.__name__, FortuneSheet.library)
+
+          # Verify fallback when symlink creation fails in a fresh directory
+          with tempfile.TemporaryDirectory() as tmp:
+              import os, subprocess, sys
+              code = (
+                  "import pathlib; "
+                  "pathlib.Path.symlink_to = lambda *a, **kw: (_ for _ in ()).throw(OSError(1314, 'no symlink')); "
+                  "from reflex_fortune_sheet import FortuneSheet; "
+                  "assert FortuneSheet.library == '$/public/external/reflex_fortune_sheet/fortune_sheet.jsx'; "
+                  "assert pathlib.Path('assets/external/reflex_fortune_sheet/fortune_sheet.jsx').is_file()"
+              )
+              subprocess.check_call([sys.executable, "-c", code], cwd=tmp)
+              print("OK: symlink-fallback")
+          PY
 
   build:
     runs-on: ubuntu-latest

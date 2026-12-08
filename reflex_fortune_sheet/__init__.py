@@ -14,12 +14,37 @@ Data flow contract:
 
 from __future__ import annotations
 
+import os
+import shutil
+from pathlib import Path
 from typing import Any
 
 import reflex as rx
 from reflex.components.component import NoSSRComponent
 
-_jsx_path = rx.asset("./fortune_sheet.jsx", shared=True)
+
+def _resolve_jsx_library() -> str:
+    """Resolve the FortuneSheet JSX module path, falling back to copy if symlinks fail."""
+    try:
+        asset_path = rx.asset("fortune_sheet.jsx", shared=True)
+    except (OSError, NotImplementedError):
+        # On Windows without Developer Mode (WinError 1314) or restricted filesystems,
+        # rx.asset(shared=True) fails when creating a symlink. Copy to assets/external/
+        # instead so local asset resolution works without symlink privileges.
+        src = Path(__file__).parent / "fortune_sheet.jsx"
+        rel = Path("external") / "reflex_fortune_sheet" / "fortune_sheet.jsx"
+        if os.environ.get("REFLEX_BACKEND_ONLY", "").lower() not in ("1", "true", "yes"):
+            dst = Path.cwd() / "assets" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.is_symlink():
+                dst.unlink()
+            if not dst.exists() or dst.read_bytes() != src.read_bytes():
+                shutil.copy2(src, dst)
+        return f"$/public/{rel.as_posix()}"
+    return getattr(asset_path, "importable_path", f"$/public{asset_path}")
+
+
+_jsx_library = _resolve_jsx_library()
 
 
 
@@ -33,7 +58,7 @@ class FortuneSheet(NoSSRComponent):
     Workbook; bump `revision` when Python needs to force-reload workbook data.
     """
 
-    library = f"$/public{_jsx_path}"
+    library = _jsx_library
     tag = "FortuneSheetWithExcel"
 
     lib_dependencies: list[str] = [
